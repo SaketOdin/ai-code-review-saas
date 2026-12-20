@@ -1,0 +1,19 @@
+diff --git a/wallet/service.py b/wallet/service.py
+index 9999999..8888888 100644
+--- a/wallet/service.py
++++ b/wallet/service.py
+@@ -5,8 +5,12 @@ class WalletService:
+     def __init__(self, repo):
+         self.repo = repo
+ 
+-    async def withdraw(self, account_id, amount):
+-        return await self.repo.atomic_debit(account_id, amount)
++    async def withdraw(self, account_id, amount):
++        balance = await self.repo.get_balance(account_id)
++        if balance < amount:
++            raise InsufficientFunds(account_id)
++        await self.repo.set_balance(account_id, balance - amount)
++        return balance - amount
+ 
+     async def deposit(self, account_id, amount):
+         return await self.repo.atomic_credit(account_id, amount)

@@ -1,0 +1,15 @@
+diff --git a/cart/cart.py b/cart/cart.py
+index 1234567..7654321 100644
+--- a/cart/cart.py
++++ b/cart/cart.py
+@@ -1,6 +1,10 @@
+ from dataclasses import dataclass
+ 
+ 
++def add_item(item, items=[]):
++    items.append(item)
++    return items
++
+ @dataclass
+ class Item:
+     sku: str

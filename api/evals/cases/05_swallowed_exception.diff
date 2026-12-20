@@ -1,0 +1,13 @@
+diff --git a/worker/jobs.py b/worker/jobs.py
+index 0101010..0202020 100644
+--- a/worker/jobs.py
++++ b/worker/jobs.py
+@@ -20,4 +20,7 @@ def process_batch(batch, store):
+     for item in batch:
+-        store.save(transform(item))
++        try:
++            store.save(transform(item))
++        except:
++            continue
+     store.commit()
+     return len(batch)

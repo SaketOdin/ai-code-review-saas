@@ -1,0 +1,18 @@
+diff --git a/config/loader.py b/config/loader.py
+index 1212121..3434343 100644
+--- a/config/loader.py
++++ b/config/loader.py
+@@ -1,6 +1,12 @@
++import pickle
++
+ import yaml
+ 
+ 
+ def load_config(path):
+     with open(path) as fh:
+-        return yaml.safe_load(fh)
++        return yaml.load(fh)
++
++
++def load_cache(blob: bytes):
++    return pickle.loads(blob)

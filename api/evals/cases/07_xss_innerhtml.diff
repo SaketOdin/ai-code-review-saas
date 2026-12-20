@@ -1,0 +1,17 @@
+diff --git a/web/src/comments.js b/web/src/comments.js
+index 5555555..6666666 100644
+--- a/web/src/comments.js
++++ b/web/src/comments.js
+@@ -1,10 +1,11 @@
+ export function renderComment(container, comment) {
+   const el = document.createElement("div");
+   el.className = "comment";
+-  el.textContent = comment.body;
++  el.innerHTML = `<p>${comment.body}</p><span>${comment.author}</span>`;
+   container.appendChild(el);
+ }
+ 
+ export function clearComments(container) {
+   container.replaceChildren();
++  console.log("cleared");
+ }

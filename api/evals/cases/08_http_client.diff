@@ -1,0 +1,21 @@
+diff --git a/clients/inventory.py b/clients/inventory.py
+index abcdef0..0fedcba 100644
+--- a/clients/inventory.py
++++ b/clients/inventory.py
+@@ -1,9 +1,15 @@
+ import requests
+ 
+ BASE = "https://inventory.internal.example.com"
+ 
+ 
+ def stock_level(sku):
+-    r = requests.get(f"{BASE}/stock/{sku}", timeout=5)
++    r = requests.get(f"{BASE}/stock/{sku}")
+     r.raise_for_status()
+     return r.json()["level"]
++
++
++def session():
++    s = requests.Session()
++    s.verify = False
++    return s

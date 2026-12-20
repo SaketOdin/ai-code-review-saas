@@ -1,0 +1,16 @@
+diff --git a/services/orders.py b/services/orders.py
+index 3a1b2c4..9d8e7f6 100644
+--- a/services/orders.py
++++ b/services/orders.py
+@@ -12,6 +12,11 @@ class OrderRepository:
+     def __init__(self, conn):
+         self.conn = conn
+ 
++    def find_by_customer(self, customer_name):
++        cur = self.conn.cursor()
++        cur.execute(f"SELECT id, total FROM orders WHERE customer = '{customer_name}'")
++        return cur.fetchall()
++
+     def get(self, order_id):
+         cur = self.conn.cursor()
+         cur.execute("SELECT id, total FROM orders WHERE id = %s", (order_id,))

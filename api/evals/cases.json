@@ -1,0 +1,29 @@
+{
+  "description": "Bundled diffs with known planted bugs. Line numbers are new-side lines in the diff. A finding matches an expected bug when the file is equal and the line falls inside [start - tolerance, end + tolerance].",
+  "tolerance": 1,
+  "cases": [
+    {"id": "01_sql_injection", "diff": "cases/01_sql_injection.diff",
+     "bugs": [{"file": "services/orders.py", "lines": [17, 17], "category": "security", "note": "f-string SQL"}]},
+    {"id": "02_hardcoded_secret", "diff": "cases/02_hardcoded_secret.diff",
+     "bugs": [{"file": "integrations/mailer.py", "lines": [3, 3], "category": "security", "note": "API key in source"}]},
+    {"id": "03_command_injection", "diff": "cases/03_command_injection.diff",
+     "bugs": [{"file": "tools/release.py", "lines": [5, 6], "category": "security", "note": "shell=True with interpolated args"}]},
+    {"id": "04_off_by_one", "diff": "cases/04_off_by_one.diff",
+     "bugs": [{"file": "analytics/window.py", "lines": [5, 5], "category": "correctness", "note": "range(len + 1) produces partial windows"}]},
+    {"id": "05_swallowed_exception", "diff": "cases/05_swallowed_exception.diff",
+     "bugs": [{"file": "worker/jobs.py", "lines": [23, 24], "category": "error-handling", "note": "bare except hides failures"}]},
+    {"id": "06_mutable_default", "diff": "cases/06_mutable_default.diff",
+     "bugs": [{"file": "cart/cart.py", "lines": [4, 4], "category": "correctness", "note": "shared mutable default"}]},
+    {"id": "07_xss_innerhtml", "diff": "cases/07_xss_innerhtml.diff",
+     "bugs": [{"file": "web/src/comments.js", "lines": [4, 4], "category": "security", "note": "user content into innerHTML"}]},
+    {"id": "08_http_client", "diff": "cases/08_http_client.diff",
+     "bugs": [{"file": "clients/inventory.py", "lines": [7, 7], "category": "error-handling", "note": "timeout removed"},
+              {"file": "clients/inventory.py", "lines": [14, 14], "category": "security", "note": "TLS verification disabled"}]},
+    {"id": "09_race_condition", "diff": "cases/09_race_condition.diff",
+     "bugs": [{"file": "wallet/service.py", "lines": [9, 12], "category": "concurrency", "note": "check-then-act on balance replaces an atomic debit"}]},
+    {"id": "10_unsafe_deserialization", "diff": "cases/10_unsafe_deserialization.diff",
+     "bugs": [{"file": "config/loader.py", "lines": [8, 8], "category": "security", "note": "yaml.load without SafeLoader"},
+              {"file": "config/loader.py", "lines": [12, 12], "category": "security", "note": "pickle.loads on untrusted bytes"}]},
+    {"id": "11_clean_refactor", "diff": "cases/11_clean_refactor.diff", "bugs": []}
+  ]
+}

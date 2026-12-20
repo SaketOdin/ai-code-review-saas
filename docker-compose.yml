@@ -1,0 +1,71 @@
+# Local full stack: web (Next.js) -> api (FastAPI) -> postgres (pgvector) + redis.
+# Runs in demo mode by default (fake LLM + fake billing): no keys needed.
+#   docker compose up --build    then open http://localhost:3000
+name: ai-code-review-saas
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: crs
+      POSTGRES_PASSWORD: crs-local-only
+      POSTGRES_DB: crs
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crs -d crs"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: ./api
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      CRS_DATABASE_URL: postgresql+asyncpg://crs:crs-local-only@postgres:5432/crs
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    environment:
+      CRS_ENV: dev
+      CRS_LOG_JSON: "true"
+      CRS_DATABASE_URL: postgresql+asyncpg://crs:crs-local-only@postgres:5432/crs
+      CRS_REDIS_URL: redis://redis:6379/0
+      CRS_VECTOR_BACKEND: pgvector
+      CRS_AUTO_CREATE_SCHEMA: "false"
+      CRS_CORS_ORIGINS: '["http://localhost:3000"]'
+      CRS_PUBLIC_WEB_URL: http://localhost:3000
+      CRS_LLM_PROVIDER: ${CRS_LLM_PROVIDER:-fake}
+      CRS_BILLING_PROVIDER: ${CRS_BILLING_PROVIDER:-fake}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    environment:
+      API_ORIGIN: http://api:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

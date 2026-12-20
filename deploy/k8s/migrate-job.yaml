@@ -1,0 +1,30 @@
+# Run before rolling out a new api version (e.g. as a Helm/Argo pre-sync hook).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: crs-migrate
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: crs-api
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef: { name: crs-config }
+            - secretRef: { name: crs-secrets }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }

@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crs
+  annotations:
+    # SSE: do not buffer streamed review events, and allow long-lived responses.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "4m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [review.example.com]
+      secretName: crs-tls
+  rules:
+    - host: review.example.com
+      http:
+        paths:
+          # Stripe calls the webhook directly; everything else goes through the web BFF.
+          - path: /api/v1/billing/webhook
+            pathType: Exact
+            backend:
+              service: { name: crs-api, port: { name: http } }
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: crs-web, port: { name: http } }

@@ -1,0 +1,19 @@
+diff --git a/tools/release.py b/tools/release.py
+index 1111111..2222222 100644
+--- a/tools/release.py
++++ b/tools/release.py
+@@ -1,8 +1,12 @@
+ import subprocess
+ 
+ 
+-def changelog(since_tag):
+-    return subprocess.run(["git", "log", "--oneline", f"{since_tag}..HEAD"], capture_output=True, text=True).stdout
++def changelog(since_tag, path="."):
++    cmd = f"git log --oneline {since_tag}..HEAD -- {path}"
++    out = subprocess.run(cmd, shell=True, capture_output=True, text=True)
++    return out.stdout
++
++
+ def current_branch():
+     out = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+     return out.stdout.strip()
