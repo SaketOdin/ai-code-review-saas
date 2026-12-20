@@ -77,6 +77,17 @@ docs/    ARCHITECTURE.md, ADRs, INTERVIEW_GUIDE.md
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and [docs/adr/](docs/adr/) for the decisions behind it.
 
+## Run in a dev container
+
+Needs Docker Desktop and VS Code with the **Dev Containers** extension (or the `devcontainer` CLI).
+Open the repo and choose **Reopen in Container**. It installs the dependencies and starts Postgres + pgvector and Redis next to it, reachable on `localhost`, so the commands below work as-is:
+
+```bash
+cd api && pytest -q && cd ../web && npm test   # includes the integration tests against the real services
+```
+
+Ports forwarded to your machine: 3000, 8000. The same setup is built and tested in CI (`.github/workflows/devcontainer.yml`).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
