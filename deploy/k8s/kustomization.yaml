@@ -13,8 +13,8 @@ resources:
   - ingress.yaml
 images:
   - name: crs-api
-    newName: ghcr.io/your-org/ai-code-review-api
+    newName: ghcr.io/saketodin/ai-code-review-api
     newTag: latest
   - name: crs-web
-    newName: ghcr.io/your-org/ai-code-review-web
+    newName: ghcr.io/saketodin/ai-code-review-web
     newTag: latest
