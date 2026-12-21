@@ -92,4 +92,4 @@ Ports forwarded to your machine: 3000, 8000. The same setup is built and tested 
 
 MIT, see [LICENSE](LICENSE).
 
-Built with AI assistance (Claude).
+Designed and directed by Saket Gupta; code largely written with Claude (AI pair-programmer).
