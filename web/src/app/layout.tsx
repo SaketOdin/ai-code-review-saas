@@ -33,7 +33,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="footer">
           <div className="container row" style={{ justifyContent: "space-between" }}>
             <span>CodeReview AI · portfolio project · MIT licensed</span>
-            <span>Built with AI assistance (Claude)</span>
           </div>
         </footer>
       </body>
