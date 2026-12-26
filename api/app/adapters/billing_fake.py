@@ -53,6 +53,7 @@ class FakeBillingProvider:
         self._web = public_web_url.rstrip("/")
         # Pending demo checkouts (session id -> details). Per-process; demo only.
         self.sessions: dict[str, dict[str, str]] = {}
+        self.cancelled: list[str] = []
 
     async def create_checkout_session(
         self, *, org_id: str, plan_id: str, customer_email: str, success_url: str, cancel_url: str
@@ -61,6 +62,9 @@ class FakeBillingProvider:
         self.sessions[sid] = {"org_id": org_id, "plan_id": plan_id, "email": customer_email,
                               "success_url": success_url}
         return CheckoutSession(id=sid, url=f"{self._web}/billing/fake-checkout?session_id={sid}&plan={plan_id}")
+
+    async def cancel_subscription(self, subscription_id: str) -> None:
+        self.cancelled.append(subscription_id)
 
     def parse_webhook(self, payload: bytes, signature_header: str | None) -> BillingEvent:
         verify_signature(payload, signature_header, self._secret)

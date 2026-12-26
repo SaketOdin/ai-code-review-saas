@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.adapters.billing_fake import FakeBillingProvider
 from app.adapters.cache import MemoryCache, RedisCache
@@ -19,6 +20,7 @@ from app.adapters.ratelimit import MemoryTokenBucket, RedisTokenBucket
 from app.adapters.vectors import HashingEmbedder, MemoryVectorIndex, PgVectorIndex
 from app.config import Settings
 from app.db.session import Database
+from app.observability import log
 from app.ports import BillingProvider, Cache, DiffFetcher, RateLimiter, ReviewerLLM, VectorIndex
 from app.services.auth import AuthService
 from app.services.billing import BillingService
@@ -44,6 +46,10 @@ class Container:
     async def start(self) -> None:
         if self.settings.auto_create_schema:
             await self.db.create_all()
+        try:
+            await self.reviews.fail_stale()
+        except SQLAlchemyError:  # e.g. migrations not applied yet; reviews are also checked when opened
+            log.exception("stale_review_sweep_failed")
 
     async def close(self) -> None:
         await self.reviews.hub.shutdown()

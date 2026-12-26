@@ -155,3 +155,49 @@ def test_fake_signatures_verify_with_official_stripe_library() -> None:
     verify_signature(payload.encode(), header2, "whsec_test_secret")
     with pytest.raises(WebhookSignatureError):
         verify_signature(payload.encode(), header2, "whsec_other")
+
+
+async def test_old_subscription_cannot_downgrade_after_upgrade(client: httpx.AsyncClient, settings: Settings,
+                                                               container: Container) -> None:
+    await signup(client)
+    org = await _org(client)
+    secret = settings.stripe_webhook_secret
+
+    def checkout(sub: str, plan: str) -> dict[str, Any]:
+        return {"client_reference_id": org, "customer": "cus_123", "subscription": sub,
+                "metadata": {"org_id": org, "plan_id": plan}}
+
+    async def plan() -> str:
+        async with container.db.session() as s:
+            return (await s.get(Org, org)).plan_id  # type: ignore[union-attr]
+
+    await _post_webhook(client, _event(org, "evt_1", obj=checkout("sub_pro", "pro")), secret)
+    assert container.billing_provider.cancelled == []  # type: ignore[attr-defined]
+    await _post_webhook(client, _event(org, "evt_2", obj=checkout("sub_team", "team")), secret)
+    assert container.billing_provider.cancelled == ["sub_pro"]  # type: ignore[attr-defined]
+
+    gone = {"id": "sub_pro", "customer": "cus_123", "status": "canceled", "metadata": {"org_id": org}}
+    r = await _post_webhook(client, _event(org, "evt_3", "customer.subscription.deleted", gone), secret)
+    assert r.json()["status"] == "ignored" and await plan() == "team"
+    current = {**gone, "id": "sub_team"}
+    await _post_webhook(client, _event(org, "evt_4", "customer.subscription.deleted", current), secret)
+    assert await plan() == "free"
+
+
+async def test_failed_cancellation_is_audited_and_keeps_the_new_plan(
+        client: httpx.AsyncClient, settings: Settings, container: Container,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    await signup(client)
+    org = await _org(client)
+
+    async def boom(_: str) -> None:
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(container.billing_provider, "cancel_subscription", boom)
+    await _post_webhook(client, _event(org, "evt_1"), settings.stripe_webhook_secret)
+    team = {"client_reference_id": org, "customer": "cus_123", "subscription": "sub_new",
+            "metadata": {"org_id": org, "plan_id": "team"}}
+    r = await _post_webhook(client, _event(org, "evt_2", obj=team), settings.stripe_webhook_secret)
+    assert r.json()["status"] == "processed"
+    assert (await client.get("/api/v1/usage")).json()["plan"]["id"] == "team"
+    assert "billing.cancel_failed" in [a["action"] for a in (await client.get("/api/v1/org/audit")).json()]
