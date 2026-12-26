@@ -124,6 +124,6 @@ All backend settings are `CRS_*` environment variables (`api/app/config.py`). Wi
 
 ## Known limits
 
-- Background review tasks are in-process. A replica that dies mid-review leaves the review `running`; a production version would hand runs to a queue (for example Redis streams or a job table with leases) and sweep stale runs.
+- Background review tasks are in-process. A replica that dies mid-review leaves the review `running`. Such reviews are failed and refunded after 90 minutes, at the next startup or when someone opens them, but they are not retried; a production version would hand runs to a queue (for example Redis streams or a job table with leases).
 - The GitHub fetcher only reads public PRs through the `.diff` endpoint; there is no GitHub App integration.
 - The display diff parser in the web app is for rendering only; the backend parser is authoritative for line verification.

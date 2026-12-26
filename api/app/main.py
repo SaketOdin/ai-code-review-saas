@@ -18,7 +18,7 @@ from app.config import Settings, get_settings
 from app.container import Container, build_container
 from app.errors import AppError
 from app.gateway import routes_app, routes_auth, routes_billing
-from app.gateway.security import SAFE_METHODS
+from app.gateway.security import SAFE_METHODS, clear_auth_cookies
 from app.observability import HTTP_LATENCY, HTTP_REQUESTS, configure_logging, log
 from app.ports import WebhookSignatureError
 
@@ -77,8 +77,11 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         return response
 
     @app.exception_handler(AppError)
-    async def app_error(_: Request, exc: AppError) -> JSONResponse:
-        return _error(exc.status, exc.code, exc.message, exc.details, exc.headers)
+    async def app_error(request: Request, exc: AppError) -> JSONResponse:
+        response = _error(exc.status, exc.code, exc.message, exc.details, exc.headers)
+        if getattr(request.state, "clear_auth_cookies", False):
+            clear_auth_cookies(response, settings)
+        return response
 
     @app.exception_handler(WebhookSignatureError)
     async def bad_signature(_: Request, exc: WebhookSignatureError) -> JSONResponse:

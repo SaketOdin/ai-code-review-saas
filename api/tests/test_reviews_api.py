@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 
+from app.container import Container
 from tests.conftest import CLEAN_DIFF, SAMPLE_DIFF, FakeDiffFetcher, parse_sse, run_review, signup
 
 
@@ -146,3 +147,31 @@ async def test_unknown_review_is_404(client: httpx.AsyncClient) -> None:
     await signup(client)
     assert (await client.get("/api/v1/reviews/doesnotexist")).status_code == 404
     assert (await client.get("/api/v1/reviews/doesnotexist/events")).status_code == 404
+
+
+async def test_review_orphaned_by_a_crash_is_failed_and_refunded_once(client: httpx.AsyncClient,
+                                                                      container: Container) -> None:
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from app.db.models import Review, utcnow
+    from app.services.reviews import STALE_RUN_S
+
+    await signup(client)
+    ids = [(await client.post("/api/v1/reviews", json={"title": t, "diff": SAMPLE_DIFF})).json()["id"]
+           for t in ("old", "recent")]
+    for rid, age in zip(ids, (STALE_RUN_S + 60, 60), strict=True):
+        async with container.db.session() as s, s.begin():
+            await s.execute(update(Review).where(Review.id == rid).values(
+                status="running", started_at=utcnow() - timedelta(seconds=age)))
+
+    async def used() -> int:
+        return int((await client.get("/api/v1/usage")).json()["reviews"]["used"])
+
+    assert await used() == 2
+    assert await container.reviews.fail_stale() == 1
+    assert await container.reviews.fail_stale() == 0
+    assert await used() == 1
+    assert (await client.get(f"/api/v1/reviews/{ids[0]}")).json()["status"] == "failed"
+    assert (await client.get(f"/api/v1/reviews/{ids[1]}")).json()["status"] == "running"

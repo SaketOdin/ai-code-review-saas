@@ -179,3 +179,11 @@ async def test_seat_limit_enforced(app: Any) -> None:
         await signup(other, "dev@example.com")
         r = await owner.post("/api/v1/org/members", json={"email": "dev@example.com", "role": "member"})
         assert r.status_code == 400 and "seat" in r.json()["error"]["message"]
+
+
+async def test_failed_refresh_clears_auth_cookies(client: httpx.AsyncClient) -> None:
+    client.cookies.set("crs_refresh", "not-a-token", path="/api/v1/auth")
+    r = await client.post("/api/v1/auth/refresh")
+    assert r.status_code == 401
+    cleared = [c.split("=", 1)[0] for c in r.headers.get_list("set-cookie") if "Max-Age=0" in c]
+    assert sorted(cleared) == ["crs_access", "crs_csrf", "crs_refresh"]

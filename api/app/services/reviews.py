@@ -47,6 +47,9 @@ SOURCES = {"paste", "upload", "github"}
 MAX_QUESTION_LEN = 2000
 POLL_INTERVAL_S = 1.0
 POLL_MAX_S = 30 * 60
+# Longer than any healthy run (8 model turns x 600 s timeout). A review still "running" after
+# this lost its server process and will never finish on its own.
+STALE_RUN_S = 90 * 60
 
 
 def finding_to_dict(f: Finding, similar: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -165,6 +168,7 @@ class ReviewService:
     # ------------------------------------------------------------------ run + stream
 
     async def events(self, ctx: OrgContext, review_id: str) -> AsyncIterator[Event]:
+        await self.fail_stale(review_id)
         review = await self._load(ctx, review_id)
         if review.status == ReviewStatus.pending.value and await self._claim(review_id, ctx.org_id):
             self.hub.start(review_id, lambda run: self._run(run, review, ctx))
@@ -185,6 +189,19 @@ class ReviewService:
                 .values(status=ReviewStatus.running.value, started_at=utcnow())
             )
             return getattr(res, "rowcount", 0) == 1
+
+    async def fail_stale(self, review_id: str | None = None) -> int:
+        """Fail and refund reviews orphaned by a crashed server process (one, or all)."""
+        q = select(Review).where(Review.status == ReviewStatus.running.value,
+                                 Review.started_at < utcnow() - timedelta(seconds=STALE_RUN_S))
+        if review_id is not None:
+            q = q.where(Review.id == review_id)
+        async with self._db.session() as s:
+            stale = [r for r in await s.scalars(q) if self.hub.get(r.id) is None]
+        failure = ReviewFailed("interrupted", "the server stopped while this review was running")
+        for r in stale:
+            await self._fail(r, r.created_by, failure, r.summary)
+        return len(stale)
 
     async def _snapshot_and_poll(self, ctx: OrgContext, review_id: str) -> AsyncIterator[Event]:
         seen: set[str] = set()
@@ -258,7 +275,7 @@ class ReviewService:
                 failure = ReviewFailed("provider_error", "the reviewer ended without finishing")
         except asyncio.CancelledError:
             failure = ReviewFailed("cancelled", "the review was cancelled (server shutdown)")
-            await self._fail(review, ctx, failure, "".join(summary))
+            await self._fail(review, ctx.user_id, failure, "".join(summary))
             raise
         except Exception as exc:  # never leave a review stuck in "running"
             log.exception("review_crashed", review_id=review.id)
@@ -266,7 +283,7 @@ class ReviewService:
 
         REVIEW_DURATION.labels(provider).observe(time.monotonic() - started)
         if failure is not None:
-            await self._fail(review, ctx, failure, "".join(summary))
+            await self._fail(review, ctx.user_id, failure, "".join(summary))
             run.publish({"event": "error", "data": {"reason": failure.reason, "message": failure.message}})
             return
         assert finished is not None
@@ -309,13 +326,17 @@ class ReviewService:
         LLM_TOKENS.labels("output").inc(fin.output_tokens)
         LLM_TOKENS.labels("cache_read").inc(fin.cache_read_input_tokens)
 
-    async def _fail(self, review: Review, ctx: OrgContext, failure: ReviewFailed, summary: str) -> None:
+    async def _fail(self, review: Review, user_id: str, failure: ReviewFailed, summary: str) -> None:
         async with self._db.session() as s, s.begin():
-            await s.execute(update(Review).where(Review.id == review.id).values(
-                status=ReviewStatus.failed.value, error=failure.message, stop_reason=failure.reason,
-                summary=summary.strip(), completed_at=utcnow(),
-            ))
-            audit.record(s, "review.failed", org_id=review.org_id, actor_user_id=ctx.user_id,
+            res = await s.execute(
+                update(Review)
+                .where(Review.id == review.id, Review.status == ReviewStatus.running.value)
+                .values(status=ReviewStatus.failed.value, error=failure.message, stop_reason=failure.reason,
+                        summary=summary.strip(), completed_at=utcnow())
+            )
+            if getattr(res, "rowcount", 0) != 1:
+                return  # another process already closed this review: do not refund twice
+            audit.record(s, "review.failed", org_id=review.org_id, actor_user_id=user_id,
                          target_type="review", target_id=review.id, details={"reason": failure.reason})
         await self._billing.refund(review.org_id, METRIC_REVIEWS, 1, ref_id=review.id)
         REVIEWS.labels("failed", self._llm.name).inc()

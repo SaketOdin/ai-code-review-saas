@@ -36,7 +36,7 @@ from app.db.models import BillingEventRecord, Org, UsageCounter, UsageEvent
 from app.db.session import Database
 from app.domain.models import METRIC_FOLLOWUPS, METRIC_REVIEWS, PLANS, Plan, plan_limit
 from app.errors import BadRequest, NotFound, QuotaExceeded
-from app.observability import QUOTA_REJECTIONS, WEBHOOK_EVENTS
+from app.observability import QUOTA_REJECTIONS, WEBHOOK_EVENTS, log
 from app.ports import BillingEvent, BillingProvider
 from app.services import audit
 
@@ -177,15 +177,35 @@ class BillingService:
                                          type=event.type, payload=event.data)
                 s.add(rec)
                 await s.flush()  # unique(provider_event_id): a redelivery fails here
-                outcome, org_id = await self._apply(s, event)
+                outcome, org_id, replaced_subscription = await self._apply(s, event)
                 rec.org_id = org_id
         except IntegrityError:
             WEBHOOK_EVENTS.labels("duplicate").inc()
             return "duplicate"
+        if replaced_subscription:
+            await self._cancel_replaced(org_id, replaced_subscription)
         WEBHOOK_EVENTS.labels(outcome).inc()
         return outcome
 
-    async def _apply(self, s: AsyncSession, event: BillingEvent) -> tuple[str, str | None]:
+    async def _cancel_replaced(self, org_id: str | None, subscription_id: str) -> None:
+        """Stop charging for the subscription a new checkout replaced.
+
+        Runs after the commit, so the provider's "deleted" webhook for the old subscription
+        already sees the new subscription id and leaves the plan alone. The event is recorded
+        by now and will not be redelivered, so a failure is audited for manual follow-up.
+        """
+        action = "billing.subscription_replaced"
+        try:
+            await self.provider.cancel_subscription(subscription_id)
+        except Exception:
+            log.exception("cancel_replaced_subscription_failed", org_id=org_id, subscription_id=subscription_id)
+            action = "billing.cancel_failed"
+        async with self._db.session() as s, s.begin():
+            audit.record(s, action, org_id=org_id, actor_user_id=None,
+                         target_type="subscription", target_id=subscription_id)
+
+    async def _apply(self, s: AsyncSession, event: BillingEvent) -> tuple[str, str | None, str | None]:
+        """Return (outcome, org id, id of a subscription this event replaced)."""
         data = event.data
         metadata = data.get("metadata") or {}
         if event.type == "checkout.session.completed":
@@ -193,35 +213,40 @@ class BillingService:
             plan_id = metadata.get("plan_id")
             org = await s.get(Org, org_id) if org_id else None
             if org is None or plan_id not in PAID_PLANS:
-                return "ignored", org_id
+                return "ignored", org_id, None
             old = org.plan_id
+            old_subscription = org.billing_subscription_id
             org.plan_id = plan_id
             org.billing_customer_id = data.get("customer") or org.billing_customer_id
             org.billing_subscription_id = data.get("subscription") or org.billing_subscription_id
             audit.record(s, "billing.plan_changed", org_id=org.id, actor_user_id=None,
                          target_type="org", target_id=org.id,
                          details={"from": old, "to": plan_id, "event": event.id})
-            return "processed", org.id
+            replaced = old_subscription if old_subscription != org.billing_subscription_id else None
+            return "processed", org.id, replaced
 
         if event.type in ("customer.subscription.updated", "customer.subscription.deleted"):
             org = await self._org_for_subscription(s, data)
             if org is None:
-                return "ignored", None
+                return "ignored", None, None
+            subscription_id = data.get("id")
+            if subscription_id and org.billing_subscription_id and subscription_id != org.billing_subscription_id:
+                return "ignored", org.id, None  # an older subscription must not change the current plan
             status = data.get("status", "")
             if event.type == "customer.subscription.deleted" or status in ENDED_SUB_STATUSES:
                 new_plan = "free"
             elif status in ACTIVE_SUB_STATUSES and metadata.get("plan_id") in PAID_PLANS:
                 new_plan = metadata["plan_id"]
             else:
-                return "ignored", org.id  # e.g. past_due: keep the plan while the provider retries
+                return "ignored", org.id, None  # e.g. past_due: keep the plan while the provider retries
             if new_plan != org.plan_id:
                 audit.record(s, "billing.plan_changed", org_id=org.id, actor_user_id=None,
                              target_type="org", target_id=org.id,
                              details={"from": org.plan_id, "to": new_plan, "event": event.id})
                 org.plan_id = new_plan
-            return "processed", org.id
+            return "processed", org.id, None
 
-        return "ignored", None
+        return "ignored", None, None
 
     @staticmethod
     async def _org_for_subscription(s: AsyncSession, data: dict[str, Any]) -> Org | None:

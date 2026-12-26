@@ -53,6 +53,13 @@ class StripeBillingProvider:
         )
         return CheckoutSession(id=session.id, url=session.url or "")
 
+    async def cancel_subscription(self, subscription_id: str) -> None:
+        try:
+            await self._client.v1.subscriptions.cancel_async(subscription_id)
+        except self._stripe.InvalidRequestError as exc:
+            if exc.code != "resource_missing":  # already cancelled: nothing left to charge
+                raise
+
     def parse_webhook(self, payload: bytes, signature_header: str | None) -> BillingEvent:
         try:
             event: Any = self._stripe.Webhook.construct_event(payload, signature_header, self._secret)

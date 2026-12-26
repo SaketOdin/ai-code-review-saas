@@ -65,11 +65,12 @@ async def refresh(request: Request, response: Response, c: Container = Depends(c
     try:
         user_id, pair = await c.auth.rotate_refresh_token(raw)
     except Unauthorized:
-        clear_auth_cookies(response, c.settings)
+        request.state.clear_auth_cookies = True  # the error handler builds the response, not this route
         raise
     async with c.db.session() as s:
         user = await s.get(User, user_id)
     if user is None:
+        request.state.clear_auth_cookies = True
         raise Unauthorized("account no longer exists")
     set_auth_cookies(response, pair, c.settings)
     return SessionOut(user=UserOut(id=user.id, email=user.email), csrf_token=pair.csrf_token,

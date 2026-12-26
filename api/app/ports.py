@@ -87,6 +87,10 @@ class BillingProvider(Protocol):
         self, *, org_id: str, plan_id: str, customer_email: str, success_url: str, cancel_url: str
     ) -> CheckoutSession: ...
 
+    async def cancel_subscription(self, subscription_id: str) -> None:
+        """Cancel now. An already cancelled or unknown subscription is not an error."""
+        ...
+
     def parse_webhook(self, payload: bytes, signature_header: str | None) -> BillingEvent:
         """Verify the signature and return the event. Raise ``WebhookSignatureError``."""
         ...
